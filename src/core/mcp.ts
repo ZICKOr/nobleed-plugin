@@ -12,6 +12,7 @@ import * as indexDb from './index.js';
 import * as prompts from './prompts.js';
 import * as budget from './budget.js';
 import * as proxy from './proxy.js';
+import * as novel from './novel-compress.js';
 import { nowIso, readJson, writeJson, clamp } from './utils.js';
 import type { CompressStats, FilterFn, LedgerEntry } from './types.js';
 
@@ -38,7 +39,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'nobleed_run',
-    description: 'Run shell command and auto-compress output via RTK filters + >16KB disk spill.',
+    description: 'Run shell command with RTK filters, test-failure delta, JSON schema folding, blob folding, and >16KB spill.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -46,13 +47,14 @@ export const MCP_TOOLS: McpToolDef[] = [
         cwd: { type: 'string', description: 'Working directory' },
         timeout_ms: { type: 'number', description: 'Timeout in ms (default 60000)' },
         anchors: { type: 'array', items: { type: 'string' }, description: 'Keywords/paths to preserve' },
+        force: { type: 'boolean', description: 'Bypass test-failure delta cache' },
       },
       required: ['command'],
     },
   },
   {
     name: 'nobleed_read',
-    description: 'Read file with query matching, line range, outline mode, or smart head/tail truncation.',
+    description: 'Read file with outline mode, delta re-reads, query matching, line range, or head/tail truncation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -62,20 +64,21 @@ export const MCP_TOOLS: McpToolDef[] = [
         query: { type: 'string', description: 'Filter lines by keyword or regex' },
         mode: { type: 'string', enum: ['full', 'outline'], description: 'outline = symbols + line numbers only' },
         max_lines: { type: 'number', description: 'Max lines to return (default 180)' },
+        force: { type: 'boolean', description: 'Bypass unchanged/delta cache and return full slice' },
       },
       required: ['path'],
     },
   },
   {
     name: 'nobleed_compress',
-    description: 'Compress raw text or tool output using NoBleed RTK filters.',
+    description: 'Compress raw text/JSON/logs using RTK filters, JSON schema folding, and blob/cascade folding.',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', description: 'Text to compress' },
         filter: {
           type: 'string',
-          enum: ['auto', 'git_diff', 'git_status', 'git_log', 'grep', 'find', 'ls', 'tree', 'build', 'dedup', 'truncate'],
+          enum: ['auto', 'json', 'blobs', 'git_diff', 'git_status', 'git_log', 'grep', 'find', 'ls', 'tree', 'build', 'dedup', 'truncate'],
           description: 'Filter (default auto)',
         },
         anchors: { type: 'array', items: { type: 'string' }, description: 'Keywords to preserve' },
@@ -300,7 +303,12 @@ const NAMED_FILTERS: Record<string, FilterFn> = {
   truncate: (t) => rtk.smart_truncate(t),
 };
 
-const _readCache = new Map<string, { mtimeMs: number; size: number; tokens: number }>();
+const _readCache = new Map<string, { mtimeMs: number; size: number; tokens: number; text?: string }>();
+
+export function resetMcpCaches(): void {
+  _readCache.clear();
+  novel.resetNovelCaches();
+}
 
 const OUTLINE_RE =
   /^\s*(?:export\s+(?:default\s+)?(?:async\s+)?(?:function|class|interface|type|enum|const|let)|(?:async\s+)?function\s+\w+|class\s+\w+|interface\s+\w+|type\s+\w+\s*=|def\s+\w+|async\s+def\s+\w+|fn\s+\w+|pub\s+(?:fn|struct|enum|trait|impl)\s+|impl(?:\s*<[^>]+>)?\s+\w+|func\s+\w+)/;
@@ -364,16 +372,40 @@ async function execTool(name: string, args: Record<string, any>) {
       let combined = stdout && stderr ? `${stdout.replace(/\n$/, '')}\n${stderr}` : stdout || stderr;
       if (!combined && res.error) combined = res.error.message;
 
-      const stats: CompressStats = { bytesBefore: 0, bytesAfter: 0, hits: [] };
-      const compressed = rtk.compress_text(combined, stats, anchors);
       const rawTok = tokens.count_tokens(combined);
+      const exitLabel = res.status !== null ? String(res.status) : res.signal || 'err';
+      const force = args.force === true;
+
+      let compressed: string;
+      const filterTags: string[] = [];
+      let spilled = false;
+
+      const testDelta = !force ? novel.computeTestFailureDelta(`${cwd}|${command}`, command, combined, res.status) : null;
+      if (testDelta) {
+        compressed = testDelta;
+        filterTags.push('test-delta');
+      } else {
+        const blobbed = novel.foldBlobsAndCascades(combined);
+        let stage = blobbed.text;
+        filterTags.push(...blobbed.applied);
+
+        const jsonFolded = novel.foldJsonOutput(stage);
+        if (jsonFolded) {
+          compressed = jsonFolded;
+          filterTags.push('json-schema');
+        } else {
+          const stats: CompressStats = { bytesBefore: 0, bytesAfter: 0, hits: [] };
+          compressed = rtk.compress_text(stage, stats, anchors);
+          for (const h of stats.hits) filterTags.push(h.filter);
+          spilled = stats.hits.some((h) => h.filter === 'spill');
+        }
+      }
+
       const outTok = tokens.count_tokens(compressed);
       const savedTok = Math.max(0, rawTok - outTok);
       recordLedgerSaving('mcp_run', command.slice(0, 80), rawTok, savedTok);
 
-      const exitLabel = res.status !== null ? String(res.status) : res.signal || 'err';
-      const filters = stats.hits.length ? [...new Set(stats.hits.map((h) => h.filter))].join(',') : 'none';
-      const spilled = stats.hits.some((h) => h.filter === 'spill');
+      const filters = filterTags.length ? [...new Set(filterTags)].join(',') : 'none';
       const spillPath = spilled ? latestSpillFile() : null;
       const spillHint = spillPath ? ` | spill=${path.basename(spillPath)}` : '';
       const footer = `[nobleed: exit=${exitLabel} | ${rawTok} -> ${outTok} tok (saved ${pctSaved(rawTok, savedTok)}) | filters=${filters}${spillHint}]`;
@@ -397,11 +429,12 @@ async function execTool(name: string, args: Record<string, any>) {
       const rawText = buf.toString('utf8');
       const mode = typeof args.mode === 'string' ? args.mode.trim().toLowerCase() : 'full';
       const maxLines = typeof args.max_lines === 'number' ? args.max_lines : 180;
+      const force = args.force === true;
       const cacheKey = `${resolved}|${args.start_line ?? ''}|${args.end_line ?? ''}|${args.query ?? ''}|${mode}|${maxLines}`;
       const cached = _readCache.get(cacheKey);
-      if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.tokens > 120) {
+      if (!force && cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.tokens > 120) {
         recordLedgerSaving('mcp_read_cache', filePath.slice(0, 80), cached.tokens, Math.max(0, cached.tokens - 20));
-        return toolResult(`[nobleed: unchanged since last read (${st.size}B, ~${cached.tokens} tok); reuse previous output]`);
+        return toolResult(`[nobleed: unchanged since last read (${st.size}B, ~${cached.tokens} tok); reuse previous output or pass force=true]`);
       }
 
       const { body, summary } =
@@ -415,10 +448,26 @@ async function execTool(name: string, args: Record<string, any>) {
             });
 
       const rawTok = tokens.count_tokens(rawText);
+      const snapshotText = rawText.length <= 512 * 1024 ? rawText : undefined;
+
+      // Delta re-read: when a previously read file changed, return only the unified diff if smaller
+      if (!force && mode === 'full' && !args.query && cached?.text && cached.text !== rawText) {
+        const delta = novel.computeLineDelta(cached.text, rawText, 2);
+        if (delta.changed && delta.diff && delta.diff.length < body.length * 0.65) {
+          const deltaTok = tokens.count_tokens(delta.diff);
+          const savedTok = Math.max(0, rawTok - deltaTok);
+          _readCache.set(cacheKey, { mtimeMs: st.mtimeMs, size: st.size, tokens: tokens.count_tokens(body), text: snapshotText });
+          recordLedgerSaving('mcp_read_delta', filePath.slice(0, 80), rawTok, savedTok);
+          return toolResult(
+            `${delta.diff}\n[nobleed: delta since last read (${delta.changedLines} lines changed) | ${rawTok} -> ${deltaTok} tok (saved ${pctSaved(rawTok, savedTok)}) — pass force=true for full]`,
+          );
+        }
+      }
+
       const outTok = tokens.count_tokens(body);
       const savedTok = Math.max(0, rawTok - outTok);
-      _readCache.set(cacheKey, { mtimeMs: st.mtimeMs, size: st.size, tokens: outTok });
-      if (_readCache.size > 256) {
+      _readCache.set(cacheKey, { mtimeMs: st.mtimeMs, size: st.size, tokens: outTok, text: snapshotText });
+      if (_readCache.size > 128) {
         const first = _readCache.keys().next();
         if (!first.done) _readCache.delete(first.value);
       }
@@ -438,9 +487,27 @@ async function execTool(name: string, args: Record<string, any>) {
       let applied = filterName;
 
       if (filterName === 'auto') {
-        const stats: CompressStats = { bytesBefore: 0, bytesAfter: 0, hits: [] };
-        out = rtk.compress_text(text, stats, anchors);
-        applied = stats.hits.length ? [...new Set(stats.hits.map((h) => h.filter))].join(',') : 'none';
+        const tags: string[] = [];
+        const blobbed = novel.foldBlobsAndCascades(text);
+        let stage = blobbed.text;
+        tags.push(...blobbed.applied);
+        const jsonFolded = novel.foldJsonOutput(stage);
+        if (jsonFolded) {
+          out = jsonFolded;
+          tags.push('json-schema');
+        } else {
+          const stats: CompressStats = { bytesBefore: 0, bytesAfter: 0, hits: [] };
+          out = rtk.compress_text(stage, stats, anchors);
+          for (const h of stats.hits) tags.push(h.filter);
+        }
+        applied = tags.length ? [...new Set(tags)].join(',') : 'none';
+      } else if (filterName === 'json') {
+        out = novel.foldJsonOutput(text) ?? text;
+        applied = out.length < text.length ? 'json-schema' : 'none';
+      } else if (filterName === 'blobs') {
+        const r = novel.foldBlobsAndCascades(text);
+        out = r.text;
+        applied = r.applied.length ? r.applied.join(',') : 'none';
       } else {
         const fn = NAMED_FILTERS[filterName];
         if (!fn) return toolResult(`Unknown filter: ${filterName}`, true);

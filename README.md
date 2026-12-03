@@ -35,8 +35,8 @@ Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`
 |-------|-----------|-----------------|
 | **Output tokens** *(3–8× costlier)* | Always-on Caveman/Ponytail rules (`rules/AGENTS.md`) + auto-escalation (`caveman-lite` → `caveman-full` at 20k tok → `caveman-ultra` at 60k tok) | **40–65%** |
 | **Repo exploration** | `SessionStart` hook & `nobleed_project_map` inject a cached ~400–600 tok map instead of 10–30 `ls`/`tree`/`find`/`README` calls | **5k–25k tok/session** |
-| **File reading** | `nobleed_read` `mode: "outline"` returns symbols + line numbers first (~90% smaller), plus targeted ranges, query filtering, and unchanged repeat-read deduplication | **70–95%** |
-| **Shell & tool output** | `nobleed_run` / `nobleed exec` / `PreToolUse` auto-wrap apply 13 RTK filters (`git diff`, `git log`, `grep`, build/test logs, dedup) + >16KB disk spill with `nobleed_recall` | **40–80%** |
+| **File reading** | `nobleed_read` `mode: "outline"` (~90% smaller symbols+lines), **Delta Re-Reads** (diff-only when a previously read file changes), query filtering, and unchanged repeat-read deduplication | **70–98%** |
+| **Shell & test output** | `nobleed_run` / `nobleed exec` / `PreToolUse` auto-wrap apply 13 RTK filters, **Test-Run Failure Delta** (`FIXED`/`STILL FAILING`/`NEW`), **JSON/NDJSON Schema Folding** (schema + samples + anomaly outliers), **Blob & Stack-Cascade Folding** (data URIs, SVG paths, vendor frames, TS cascades), and >16KB disk spill | **50–99%** |
 | **Runaway loops** | Loop guard stops identical failing tool calls after 3 repeats in 60s | Prevents retry bleed |
 
 ## MCP Tools (`nobleed mcp` / `nobleed-mcp`)
@@ -44,9 +44,9 @@ Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`
 | Tool | Purpose |
 |------|---------|
 | `nobleed_project_map` | Cached repo orientation brief (`lite`/`standard`/`full`) — replaces `ls`/`tree`/`find` |
-| `nobleed_run` | Run shell command and compress output via 13 RTK filters + >16KB disk spill |
-| `nobleed_read` | Targeted file read with `mode: "outline"`, `query`, `start_line`/`end_line`, head/tail truncation, and repeat-read dedup |
-| `nobleed_compress` | Compress arbitrary text/logs with `auto` or named RTK filter |
+| `nobleed_run` | Run shell command with RTK filters, test-failure delta, JSON schema folding, blob/stack folding, and >16KB spill |
+| `nobleed_read` | Targeted file read with `mode: "outline"`, delta re-reads on modified files, `query`, `start_line`/`end_line`, head/tail truncation, and unchanged repeat-read dedup (`force: true` bypasses cache) |
+| `nobleed_compress` | Compress raw text/JSON/logs with `auto`, `json`, `blobs`, or named RTK filter |
 | `nobleed_recall` | Bounded slice/query inspection of spilled >16KB outputs |
 | `nobleed_stats` | Live token savings ledger, proxy stats, style level, and daily budget |
 | `nobleed_search` | Search compression history and touched files |

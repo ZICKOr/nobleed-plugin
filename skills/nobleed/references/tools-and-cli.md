@@ -5,9 +5,9 @@
 | Tool | Purpose | Key Args |
 |------|---------|----------|
 | `nobleed_project_map` | Cached repo brief (stack, tree, entries, commands) | `dir?`, `level?` (`lite\|standard\|full`) |
-| `nobleed_run` | Run shell command + RTK compress + >16KB spill | `command`, `cwd?`, `timeout_ms?`, `anchors?` |
-| `nobleed_read` | Targeted file read (query, range, or head/tail) | `path`, `start_line?`, `end_line?`, `query?`, `max_lines?` |
-| `nobleed_compress` | Compress raw text via RTK filters | `text`, `filter?`, `anchors?` |
+| `nobleed_run` | Run shell command + RTK + test-delta + JSON/blob folding + >16KB spill | `command`, `cwd?`, `timeout_ms?`, `anchors?`, `force?` |
+| `nobleed_read` | Targeted file read (`outline`, delta re-reads, query, range, head/tail) | `path`, `mode?`, `start_line?`, `end_line?`, `query?`, `max_lines?`, `force?` |
+| `nobleed_compress` | Compress raw text/JSON/logs (`auto`, `json`, `blobs`, RTK filters) | `text`, `filter?`, `anchors?` |
 | `nobleed_recall` | Inspect spilled >16KB output by ID/path | `id`, `start_line?`, `end_line?`, `query?`, `max_lines?` |
 | `nobleed_stats` | Ledger, proxy, index, style, and budget summary | none |
 | `nobleed_search` | Search compression ledger & proxy history | `query`, `limit?` |
