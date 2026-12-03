@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODULES = path.join(ROOT, 'node_modules');
 
 /** Needed by at least one script here; `tsx` is the binary dev/start/test spawn. */
-const REQUIRED = ['tsx', 'typescript', 'ink', 'react', 'ink-text-input', 'js-tiktoken', '@types/node'];
+const REQUIRED = ['tsx', 'typescript', 'js-tiktoken', '@types/node'];
 /** Native, so genuinely optional: the app falls back to the built-in node:sqlite. */
 const NATIVE = ['better-sqlite3'];
 
