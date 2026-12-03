@@ -1,0 +1,21 @@
+{
+  "name": "nobleed-marketplace",
+  "id": "nobleed-marketplace",
+  "owner": {
+    "name": "NoBleed"
+  },
+  "metadata": {
+    "description": "NoBleed always-on token reduction plugin for AI coding agents",
+    "version": "10.0.0"
+  },
+  "plugins": [
+    {
+      "name": "nobleed",
+      "source": "./",
+      "description": "Always-on token reduction: RTK compression, cached project maps, caveman/ponytail rules, >16KB spill recall, and loop guards.",
+      "version": "10.0.0",
+      "keywords": ["token-saver", "compression", "rtk", "caveman", "mcp"],
+      "category": "productivity"
+    }
+  ]
+}

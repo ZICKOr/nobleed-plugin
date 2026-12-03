@@ -1,0 +1,13 @@
+{
+  "name": "nobleed",
+  "description": "Always-on token reduction for AI coding agents: RTK compression, cached project maps, caveman/ponytail rules, >16KB spill recall, and loop guards.",
+  "version": "10.0.0",
+  "author": {
+    "name": "NoBleed"
+  },
+  "license": "MIT",
+  "keywords": ["token-saver", "compression", "rtk", "caveman", "mcp", "context-engineering"],
+  "skills": ["./skills/nobleed"],
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json"
+}

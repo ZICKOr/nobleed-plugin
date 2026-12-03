@@ -1,0 +1,45 @@
+{
+  "name": "nobleed",
+  "version": "10.0.0",
+  "description": "NoBleed — universal AI agent token-saver plugin, skill, MCP server, and lifecycle hooks",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "nobleed": "dist/index.js",
+    "nobleed-mcp": "dist/mcp-entry.js",
+    "nobleed-hook": "dist/hook-entry.js",
+    "token-saver": "dist/index.js"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "deps": "node scripts/ensure-deps.mjs",
+    "prestart": "node scripts/ensure-deps.mjs",
+    "start": "tsx src/index.ts",
+    "predev": "node scripts/ensure-deps.mjs",
+    "dev": "tsx src/index.ts",
+    "prebuild": "node scripts/ensure-deps.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "pretypecheck": "node scripts/ensure-deps.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "node scripts/ensure-deps.mjs",
+    "test": "node --import tsx --test --test-force-exit tests/*.test.ts",
+    "check:encoding": "node scripts/check-encoding.mjs",
+    "verify": "npm run check:encoding && npm run typecheck && npm test",
+    "sqlite:native": "npm install better-sqlite3 --no-audit --no-fund"
+  },
+  "dependencies": {
+    "js-tiktoken": "^1.0.21"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^13.0.3"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.12",
+    "typescript": "^5.9.0"
+  }
+}
