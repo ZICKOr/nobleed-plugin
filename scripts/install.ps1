@@ -3,10 +3,10 @@
 
 $ErrorActionPreference = 'Stop'
 $Repo  = 'https://github.com/ZICKOr/nobleed-plugin.git'
-$Home  = "$env:USERPROFILE\.nobleed"
-$Dir   = "$Home\nobleed"
+$NobleedHome = "$env:USERPROFILE\.nobleed"
+$Dir   = "$NobleedHome\nobleed"
 
-function Fail($m) { Write-Host "[nobleed] $m" -ForegroundColor Red; exit 1 }
+function Fail([string]$m) { throw "[nobleed] $m" }
 
 # --- preflight ---------------------------------------------------------------
 $node = Get-Command node -ErrorAction SilentlyContinue
@@ -21,16 +21,16 @@ if (Test-Path "$Dir\.git") {
     if ($LASTEXITCODE -ne 0) { Fail "git pull failed; re-run or delete $Dir." }
 } else {
     Write-Host "[nobleed] cloning $Repo -> $Dir ..."
-    New-Item -ItemType Directory -Force -Path $Home | Out-Null
+    New-Item -ItemType Directory -Force -Path $NobleedHome | Out-Null
     git clone --depth 1 $Repo $Dir 2>$null
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[nobleed] git unavailable - downloading zip ..."
-        $zip = "$Home\nobleed.zip"
+        $zip = "$NobleedHome\nobleed.zip"
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/ZICKOr/nobleed-plugin/archive/refs/heads/main.zip" -OutFile $zip
-        Expand-Archive -Force -Path $zip -DestinationPath "$Home\extract"
+        Expand-Archive -Force -Path $zip -DestinationPath "$NobleedHome\extract"
         if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
-        Move-Item "$Home\extract\nobleed-plugin-main" $Dir
-        Remove-Item "$Home\extract", $zip -Recurse -Force -ErrorAction SilentlyContinue
+        Move-Item "$NobleedHome\extract\nobleed-plugin-main" $Dir
+        Remove-Item "$NobleedHome\extract", $zip -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
