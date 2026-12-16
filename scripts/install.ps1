@@ -24,7 +24,7 @@ if (Test-Path "$Dir\.git") {
     New-Item -ItemType Directory -Force -Path $Home | Out-Null
     git clone --depth 1 $Repo $Dir 2>$null
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[nobleed] git unavailable — downloading zip ..."
+        Write-Host "[nobleed] git unavailable - downloading zip ..."
         $zip = "$Home\nobleed.zip"
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/ZICKOr/nobleed-plugin/archive/refs/heads/main.zip" -OutFile $zip
         Expand-Archive -Force -Path $zip -DestinationPath "$Home\extract"
