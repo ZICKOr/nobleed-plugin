@@ -13,6 +13,7 @@ import * as prompts from './prompts.js';
 import * as budget from './budget.js';
 import * as proxy from './proxy.js';
 import * as novel from './novel-compress.js';
+import * as facts from './facts.js';
 import { nowIso, readJson, writeJson, clamp } from './utils.js';
 import type { CompressStats, FilterFn, LedgerEntry } from './types.js';
 
@@ -136,6 +137,14 @@ export const MCP_TOOLS: McpToolDef[] = [
         next_step: { type: 'string' },
         critical_context: { type: 'array', items: { type: 'string' } },
       },
+    },
+  },
+  {
+    name: 'nobleed_filter_stats',
+    description: 'Show per-RTK-filter bytes saved and call counts (which filter is doing the work).',
+    inputSchema: {
+      type: 'object',
+      properties: {},
     },
   },
 ];
@@ -405,11 +414,22 @@ async function execTool(name: string, args: Record<string, any>) {
       const savedTok = Math.max(0, rawTok - outTok);
       recordLedgerSaving('mcp_run', command.slice(0, 80), rawTok, savedTok);
 
+      // Repo facts: record the outcome so a failed command this session already
+      // fixed becomes a cross-session fact. Local heuristics only, no model call.
+      let factNote = '';
+      try {
+        for (const ev of facts.recordRun(cwd, command, res.status ?? (res.error ? 1 : 0), combined)) {
+          if (ev.kind === 'learned') factNote = `\n[nobleed:facts learned: FAILED ${ev.cmd} -> use: ${ev.useCmd}]`;
+          else if (ev.kind === 'confirmed') factNote = `\n[nobleed:facts confirming: ${ev.cmd} (${facts.FACT_CONFIRMATIONS} successes needed)]`;
+          else if (ev.kind === 'parked') factNote = `\n[nobleed:facts parked (the fix itself failed): ${ev.useCmd}]`;
+        }
+      } catch {}
+
       const filters = filterTags.length ? [...new Set(filterTags)].join(',') : 'none';
       const spillPath = spilled ? latestSpillFile() : null;
       const spillHint = spillPath ? ` | spill=${path.basename(spillPath)}` : '';
       const footer = `[nobleed: exit=${exitLabel} | ${rawTok} -> ${outTok} tok (saved ${pctSaved(rawTok, savedTok)}) | filters=${filters}${spillHint}]`;
-      const body = compressed ? `${compressed.replace(/\n+$/, '')}\n${footer}` : footer;
+      const body = compressed ? `${compressed.replace(/\n+$/, '')}\n${footer}${factNote}` : footer + factNote;
       return toolResult(body);
     }
 
@@ -583,6 +603,17 @@ async function execTool(name: string, args: Record<string, any>) {
         criticalContext: Array.isArray(args.critical_context) ? args.critical_context.map(String) : undefined,
       });
       return toolResult(text);
+    }
+
+    case 'nobleed_filter_stats': {
+      const entries = rtk.getFilterStats();
+      if (!entries.length) return toolResult('No filter savings recorded yet.');
+      const total = entries.reduce((sum, e) => sum + e.saved_bytes, 0);
+      const lines = entries.map((e) => {
+        const pct = total > 0 ? Number(((e.saved_bytes / total) * 100).toFixed(1)) : 0;
+        return `${e.filter}: calls=${e.calls} saved=${e.saved_bytes}B (${pct}% of ${total}B total)`;
+      });
+      return toolResult(lines.join('\n'));
     }
 
     default:

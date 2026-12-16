@@ -3,10 +3,10 @@ name: nobleed
 description: >-
   Reduces input and output tokens across AI coding agents using RTK
   compression filters, cached project maps, targeted file reads, >16KB spill
-  recall, terse caveman/ponytail output discipline, and the local NoBleed
-  proxy. Use when starting work in a repository, running noisy shell commands,
-  reading large files, compacting long sessions, or installing NoBleed on an
-  agent.
+  recall, terse caveman/ponytail output discipline, zero-model cross-session
+  repo facts, and the local NoBleed proxy. Use when starting work in a
+  repository, running noisy shell commands, reading large files, compacting
+  long sessions, or installing NoBleed on an agent.
 ---
 
 # NoBleed Token Saver

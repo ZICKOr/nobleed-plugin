@@ -495,6 +495,53 @@ test('an enormous low-entropy body cannot stall the estimate', () => {
   assert.ok(took < 1000, `a 2MB whitespace body took ${took}ms`);
 });
 
+test('recordFilterHit accumulates per-filter calls and saved bytes', () => {
+  rtk.resetFilterStats();
+  rtk.recordFilterHit('git-diff', 1000);
+  rtk.recordFilterHit('git-diff', 500);
+  rtk.recordFilterHit('tree', 2000);
+  const stats = rtk.getFilterStats();
+  assert.strictEqual(stats.length, 2);
+  const diff = stats.find((s) => s.filter === 'git-diff');
+  assert.ok(diff);
+  assert.strictEqual(diff.calls, 2);
+  assert.strictEqual(diff.saved_bytes, 1500);
+  const tree = stats.find((s) => s.filter === 'tree');
+  assert.ok(tree);
+  assert.strictEqual(tree.calls, 1);
+  assert.strictEqual(tree.saved_bytes, 2000);
+  // Sorted by saved_bytes desc: tree first, then git-diff.
+  assert.strictEqual(stats[0].filter, 'tree');
+  assert.strictEqual(stats[1].filter, 'git-diff');
+  rtk.resetFilterStats();
+});
+
+test('recordFilterHit ignores zero and negative savings', () => {
+  rtk.resetFilterStats();
+  rtk.recordFilterHit('ls', 0);
+  rtk.recordFilterHit('grep', -50);
+  assert.strictEqual(rtk.getFilterStats().length, 0);
+  rtk.resetFilterStats();
+});
+
+test('resetFilterStats clears all accumulated stats', () => {
+  rtk.resetFilterStats();
+  rtk.recordFilterHit('build-output', 3000);
+  assert.strictEqual(rtk.getFilterStats().length, 1);
+  rtk.resetFilterStats();
+  assert.strictEqual(rtk.getFilterStats().length, 0);
+});
+
+test('FilterStatEntry type shape', () => {
+  rtk.resetFilterStats();
+  rtk.recordFilterHit('smart-truncate', 400);
+  const [e] = rtk.getFilterStats();
+  assert.strictEqual(typeof e.filter, 'string');
+  assert.strictEqual(typeof e.calls, 'number');
+  assert.strictEqual(typeof e.saved_bytes, 'number');
+  rtk.resetFilterStats();
+});
+
 test('the tokenizer load is paid at warmup, not by the first request', () => {
   // Left lazy, building the BPE rank table costs ~270ms and lands on whichever
   // request the user happens to send first.

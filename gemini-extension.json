@@ -1,6 +1,6 @@
 {
   "name": "nobleed",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Always-on token reduction for Gemini CLI via RTK compression, cached project maps, terse output rules, and spill recall.",
   "contextFileName": "rules/AGENTS.md",
   "mcpServers": {

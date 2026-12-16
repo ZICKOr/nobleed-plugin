@@ -40,7 +40,7 @@ test('MCP initialize, ping, notifications, and unknown method', async () => {
   assert.strictEqual(badRes.error.code, -32601);
 });
 
-test('MCP tools/list exposes all 8 tools with terse descriptions', async () => {
+test('MCP tools/list exposes all 9 tools with terse descriptions', async () => {
   const res = (await mcp.handleMcpRequest({ jsonrpc: '2.0', id: 10, method: 'tools/list' })) as any;
   const names = res.result.tools.map((t: any) => t.name);
   assert.deepStrictEqual(names, [
@@ -52,6 +52,7 @@ test('MCP tools/list exposes all 8 tools with terse descriptions', async () => {
     'nobleed_stats',
     'nobleed_search',
     'nobleed_checkpoint',
+    'nobleed_filter_stats',
   ]);
 });
 
@@ -201,6 +202,16 @@ test('MCP nobleed_compress, nobleed_recall, nobleed_stats, nobleed_search, noble
   const cpText: string = cpRes.result.content[0].text;
   assert.ok(cpText.includes('## Primary Request'));
   assert.ok(cpText.includes('Ship plugin'));
+
+  const rtkStatsRes = (await mcp.handleMcpRequest({
+    jsonrpc: '2.0',
+    id: 22,
+    method: 'tools/call',
+    params: { name: 'nobleed_filter_stats', arguments: {} },
+  })) as any;
+  const rtkText: string = rtkStatsRes.result.content[0].text;
+  assert.ok(rtkText.length > 0, 'nobleed_filter_stats returned empty text');
+  assert.ok(/saved=\d+B/.test(rtkText) || rtkText.includes('No filter savings recorded yet'));
 
   const errRes = (await mcp.handleMcpRequest({
     jsonrpc: '2.0',

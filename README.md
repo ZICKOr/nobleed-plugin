@@ -2,9 +2,17 @@
 
 ![NoBleed — Stop the Token Bleed · Universal AI Agent Plugin](./assets/nobleed-banner.jpg)
 
-Stop the token bleed across **any AI coding agent** (OpenCode, Antigravity, Claude Code, Cursor, Codex CLI, Gemini CLI, Windsurf, Cline, Roo Code, GitHub Copilot). NoBleed packages always-on terse-output rules, an 8-tool stdio MCP server, cross-agent lifecycle hooks, 13 RTK compression filters, cached zero-token project maps, and an optional local compression proxy into one lightweight TypeScript plugin — zero UI bloat.
+Stop the token bleed across **any AI coding agent** (OpenCode, Antigravity, Claude Code, Cursor, Codex CLI, Gemini CLI, Windsurf, Cline, Roo Code, GitHub Copilot, MegaCode). NoBleed packages always-on terse-output rules, a 9-tool stdio MCP server, cross-agent lifecycle hooks, 13 RTK compression filters, cached zero-token project maps, zero-model cross-session repo facts, and an optional local compression proxy into one lightweight TypeScript plugin — zero UI bloat.
 
 ## Quick Install (Any AI Agent)
+
+One-line PowerShell (Windows):
+```powershell
+irm https://raw.githubusercontent.com/ZICKOr/nobleed-plugin/main/scripts/install.ps1 | iex
+```
+Clones to `~/.nobleed/nobleed` (zip fallback if git is missing), builds, and installs into every detected agent. Re-running updates the copy. Requires Node.js v22.13+.
+
+Manual:
 
 ```bash
 npm install
@@ -27,7 +35,9 @@ Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`
 - **Claude Code**: install via `.claude-plugin/plugin.json` / `.claude-plugin/marketplace.json` (includes `.mcp.json`, `hooks/hooks.json` with noisy-command auto-wrap, `skills/nobleed/`)
 - **Gemini CLI**: `gemini extensions link .` (uses `gemini-extension.json` + `rules/AGENTS.md`)
 - **Cursor**: copy `.cursor/rules/nobleed.mdc` + `skills/nobleed/` (or run `node dist/index.js install cursor`)
+- **MegaCode**: install the skill from the source folder (`skill_manage install C:\...\nobleed-plugin\skills\nobleed` → `~/.megacode/skills/nobleed/`), and optionally register `nobleed` in `~/.megacode/mcp.json` pointing at `dist/mcp-entry.js`
 - **Codex / Windsurf / Cline / Roo / Copilot / Generic**: run `node dist/index.js install <agent>` or point your agent's skill loader at `skills/nobleed/SKILL.md`
+- **Interactive menu**: run `node dist/index.js install` (or `nobleed install`) with no args to see a numbered list of detected agents, pick one or several (or `a` for all), then choose global/project scope and optional dry-run.
 
 ## How It Saves Maximum Tokens
 
@@ -37,6 +47,7 @@ Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`
 | **Repo exploration** | `SessionStart` hook & `nobleed_project_map` inject a cached ~400–600 tok map instead of 10–30 `ls`/`tree`/`find`/`README` calls | **5k–25k tok/session** |
 | **File reading** | `nobleed_read` `mode: "outline"` (~90% smaller symbols+lines), **Delta Re-Reads** (diff-only when a previously read file changes), query filtering, and unchanged repeat-read deduplication | **70–98%** |
 | **Shell & test output** | `nobleed_run` / `nobleed exec` / `PreToolUse` auto-wrap apply 13 RTK filters, **Test-Run Failure Delta** (`FIXED`/`STILL FAILING`/`NEW`), **JSON/NDJSON Schema Folding** (schema + samples + anomaly outliers), **Blob & Stack-Cascade Folding** (data URIs, SVG paths, vendor frames, TS cascades), and >16KB disk spill | **50–99%** |
+| **Cross-session quirks** | **Repo Facts**: zero-model learning of `FAILED cmd → use fix` pairs from local execution history, persisted per project root, and injected into the next session's prompt so the agent avoids re-running known-bad commands. No LLM calls, no API cost. | **avoids retry bleed** |
 | **Runaway loops** | Loop guard stops identical failing tool calls after 3 repeats in 60s | Prevents retry bleed |
 
 ## MCP Tools (`nobleed mcp` / `nobleed-mcp`)
@@ -49,6 +60,7 @@ Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`
 | `nobleed_compress` | Compress raw text/JSON/logs with `auto`, `json`, `blobs`, or named RTK filter |
 | `nobleed_recall` | Bounded slice/query inspection of spilled >16KB outputs |
 | `nobleed_stats` | Live token savings ledger, proxy stats, style level, and daily budget |
+| `nobleed_filter_stats` | Per-filter RTK savings: calls, bytes saved, % of total |
 | `nobleed_search` | Search compression history and touched files |
 | `nobleed_checkpoint` | Structured compact Markdown checkpoint for session handoff/compaction |
 
@@ -59,7 +71,11 @@ nobleed exec -- git diff                   # run command + RTK compress + preser
 git log -n 30 | nobleed pipe               # compress any stdin stream
 nobleed mcp                                # start stdio MCP server (or `nobleed-mcp`)
 nobleed overview                           # view token savings summary
+nobleed filters                            # per-filter RTK savings: calls, bytes saved, % of total
 nobleed setup                              # optional: start local HTTP compression proxy (:8199)
+nobleed facts status                      # show learned repo facts (FAILED cmd → use fix)
+nobleed facts level                       # show whether fact injection is active (NOBLEED_FACTS)
+nobleed facts clear / prune               # reset / trim the fact store
 ```
 
 ### Environment Kill Switches
@@ -69,6 +85,7 @@ nobleed setup                              # optional: start local HTTP compress
 - `NOBLEED_PROJECT_MAP=off` — disable `SessionStart` project map injection
 - `NOBLEED_GUARD=off` — disable repeated-tool-call loop guard (`NOBLEED_GUARD_REPEAT=3`)
 - `NOBLEED_OUTPUT_STYLE=off` — disable proxy terse-output prompt injection
+- `NOBLEED_FACTS` — repo-facts prompt injection (**on by default**; set `NOBLEED_FACTS=off` to stop injecting learned facts into the next session)
 
 ## Repository Layout
 

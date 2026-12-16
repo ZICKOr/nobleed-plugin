@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { CompressStats, FilterFn, RequestBody } from '../types.js';
+import type { CompressStats, FilterFn, FilterStat, RequestBody } from '../types.js';
 import { spillIfNeeded as _spillIfNeeded, DEFAULT_SPILL_CONFIG as _SPILL_CONFIG } from '../spill.js';
 
 export const RAW_CAP = 10 * 1024 * 1024;
@@ -213,6 +213,46 @@ export function set_filter_caps(partial: Partial<FilterCaps> | undefined | null)
 
 export function get_filter_caps(): FilterCaps {
   return { ..._caps };
+}
+
+/** ---------------------------------------------------------------------------
+ * Filter-level savings tracking
+ *
+ * Every time a filter produces a smaller output, its bytes saved are tallied
+ * here so `nobleed filters` and `nobleed_filter_stats` can answer: which filter
+ * is doing the work? The tally lives in memory only; it resets when the process
+ * restarts, which is the same durability model as the repeat cache.
+ * --------------------------------------------------------------------------- */
+const _filterStats = new Map<string, FilterStat>();
+
+/** Record that a filter saved bytes on one compression. No-op when no saving. */
+export function recordFilterHit(filter: string, saved: number): void {
+  if (!filter || saved <= 0) return;
+  const cur = _filterStats.get(filter) || { calls: 0, saved_bytes: 0 };
+  cur.calls += 1;
+  cur.saved_bytes += saved;
+  _filterStats.set(filter, cur);
+}
+
+/** Return a snapshot of per-filter aggregated stats, sorted by saved bytes desc. */
+export function getFilterStats(): FilterStatEntry[] {
+  const entries: FilterStatEntry[] = [];
+  for (const [filter, s] of _filterStats) {
+    entries.push({ filter, calls: s.calls, saved_bytes: s.saved_bytes });
+  }
+  entries.sort((a, b) => b.saved_bytes - a.saved_bytes || b.calls - a.calls || a.filter.localeCompare(b.filter));
+  return entries;
+}
+
+/** Clear all accumulated filter stats (useful for tests and resets). */
+export function resetFilterStats(): void {
+  _filterStats.clear();
+}
+
+export interface FilterStatEntry {
+  filter: string;
+  calls: number;
+  saved_bytes: number;
 }
 
 const RE_GIT_DIFF = /^diff --git /m;
@@ -1368,6 +1408,7 @@ export function compress_text(text: string, stats: CompressStats, anchors: strin
   if (cached) {
     stats.bytesAfter += cached.length;
     stats.hits.push({ shape: 'repeat', filter: 'repeat-cache', saved: bytesIn - cached.length });
+    recordFilterHit('repeat-cache', bytesIn - cached.length);
     return cached;
   }
 
@@ -1375,6 +1416,7 @@ export function compress_text(text: string, stats: CompressStats, anchors: strin
     if (outLen < bytesIn) {
       stats.bytesAfter += outLen;
       stats.hits.push({ shape, filter, saved: bytesIn - outLen });
+      recordFilterHit(filter, bytesIn - outLen);
       return out;
     }
     return _spill_or_pass(text, clean, ansiSaved, stats);
@@ -1398,11 +1440,13 @@ function _spill_or_pass(text: string, clean: string, ansiSaved: number, stats: C
   if (res.spilled && res.previewSize < text.length) {
     stats.bytesAfter += res.previewSize;
     stats.hits.push({ shape: 'spilled', filter: 'spill', saved: text.length - res.previewSize });
+    recordFilterHit('spill', text.length - res.previewSize);
     return res.content;
   }
   if (ansiSaved > 0 && clean.length < text.length) {
     stats.bytesAfter += clean.length;
     stats.hits.push({ shape: 'ansi', filter: '_strip_ansi', saved: ansiSaved });
+    recordFilterHit('_strip_ansi', ansiSaved);
     return clean;
   }
   stats.bytesAfter += text.length;

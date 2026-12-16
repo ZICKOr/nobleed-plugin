@@ -4,7 +4,7 @@ import os from 'node:os';
 import { sha256Hex, md5Hex, nowIso, ensureDir, readJson, writeJson, envValue } from './utils.js';
 export { ensureDir } from './utils.js';
 
-export const TS_VERSION = '10.0.0';
+export const TS_VERSION = '10.1.0';
 
 const BASE_HOME = envValue('HOME') || os.homedir();
 

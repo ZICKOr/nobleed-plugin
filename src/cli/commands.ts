@@ -6,15 +6,18 @@ import * as rtk from '../core/filters/rtk.js';
 import * as tokens from '../core/tokens.js';
 import * as budget from '../core/budget.js';
 import * as projectmap from '../core/projectmap.js';
+import * as facts from '../core/facts.js';
 import { readSpill, resolveSpillFile, cleanSpills, DEFAULT_SPILL_CONFIG, spillIdToPath } from '../core/spill.js';
 import * as setup from '../core/setup.js';
 import * as mcp from '../core/mcp.js';
 import * as agentHook from '../core/agent-hook.js';
 import * as installer from '../core/installer.js';
+const { AGENT_TARGETS } = installer;
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 import { fmt } from '../core/utils.js';
 import { BANNER, APP_NAME } from '../banner.js';
 
@@ -80,10 +83,11 @@ proxy restore                     restore direct provider URLs (use if the proxy
   map show [dir]                     print the full map text
   map on [level] | off | level <l>   set the level: lite | standard (default) | full | off
   map clear                          delete cached map files
+  filters                            RTK per-filter bytes-saved tally (which filter is doing the work)
   exec [--cwd D] [--timeout MS] <cmd>
                                      run shell command + compress output via RTK/spill
   pipe                               compress stdin via RTK filters and write to stdout
-  mcp                                start stdio MCP server (8 token-saving tools)
+  mcp                                start stdio MCP server (9 token-saving tools)
   hook <event>                       run lifecycle hook (session-start|pre-tool|post-tool|pre-invocation|stop)
   install [agents...|all] [--project [dir]] [--dry-run]
                                      install NoBleed skill/plugin/MCP/rules onto AI coding agents
@@ -889,6 +893,69 @@ function cmdMap(args: string[]): number {
   return 0;
 }
 
+function cmdFacts(args: string[]): number {
+  const { positionals, flags, bools } = parseFlags(args);
+  const sub = positionals[0] || 'status';
+
+  // status (default)
+  if (sub === 'status' || sub === 'list') {
+    const root = positionals[1] || facts.projectFactsRoot();
+    const list = facts.listFacts(root);
+    out(`Facts root  : ${root}`);
+    out(`Facts count : ${list.length}`);
+    if (list.length === 0) {
+      out('No repo facts learned yet. Run a session with FAILED command → SUCCESS to auto-learn.');
+      return 0;
+    }
+    for (const f of list) {
+      const pattern = (f as any).pattern || f.failedCmd;
+      const replace = (f as any).replace || f.useCmd;
+      out(`  • ${pattern}`);
+      out(`    → ${replace}`);
+    }
+    return 0;
+  }
+
+  // clear
+  if (sub === 'clear') {
+    const root = positionals[1] || facts.projectFactsRoot();
+    facts.clearFacts(root);
+    out(`Cleared all facts for ${root}`);
+    return 0;
+  }
+
+  // prune — remove stale or overly generic facts (optional advanced use)
+  if (sub === 'prune') {
+    const root = positionals[1] || facts.projectFactsRoot();
+    const before = facts.listFacts(root).length;
+    facts.pruneFacts(root);
+    const after = facts.listFacts(root).length;
+    out(`Pruned ${before - after} stale fact(s) from ${root}`);
+    return 0;
+  }
+
+  // on | off
+  if (sub === 'on' || sub === 'off') {
+    const enabled = sub === 'on';
+    facts.setFactsOn(enabled);
+    out(`Facts injection: ${enabled ? 'ON' : 'OFF'}`);
+    out('When ON, injects learned command corrections once per session into the system prompt.');
+    return 0;
+  }
+
+  // level (alias for on/off with level display)
+  if (sub === 'level') {
+    const enabled = facts.isFactsOn();
+    out(`Facts injection: ${enabled ? 'on' : 'off'}`);
+    out(`Default: NOBLEED_FACTS=off (set env var to 'on' to enable)`);
+    return 0;
+  }
+
+  outErr(`Unknown facts subcmd: ${sub}`);
+  out('Usage: nobleed facts [status|clear|prune|on|off|level]');
+  return 1;
+}
+
 async function cmdSetup(args: string[]): Promise<number> {
   const { flags, bools } = parseFlags(args);
   const port = flags.port ? Number(flags.port) : undefined;
@@ -1035,6 +1102,15 @@ async function cmdExec(args: string[]): Promise<number> {
   const savedTok = Math.max(0, rawTok - outTok);
   mcp.recordLedgerSaving('cli_exec', command.slice(0, 80), rawTok, savedTok);
 
+  // Repo facts: remember this outcome so a failed command that this session
+  // already fixed becomes a cross-session fact. Zero model calls.
+  try {
+    for (const ev of facts.recordRun(execOpts.cwd, command, res.status ?? (res.error ? 1 : 0), combined)) {
+      if (ev.kind === 'learned') out(`[facts] learned: FAILED ${ev.cmd} -> use: ${ev.useCmd}`);
+      else if (ev.kind === 'parked') out(`[facts] parked (contradicted): ${ev.useCmd}`);
+    }
+  } catch {}
+
   const pct = rawTok > 0 ? Math.round((savedTok / rawTok) * 100) : 0;
   const filters = stats.hits.length ? [...new Set(stats.hits.map((h) => h.filter))].join(',') : 'none';
   const footer = `[nobleed: ${rawTok} -> ${outTok} tok (saved ${pct}%) | filters=${filters}]`;
@@ -1114,7 +1190,93 @@ function ensureBuiltDist(appRoot: string, dryRun: boolean): boolean {
   return r.status === 0 && fs.existsSync(mcpJs) && fs.existsSync(hookJs);
 }
 
+function promptChoice(question: string, choices: string[]): Promise<string> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    out();
+    out(question);
+    for (const c of choices) out(`  ${c}`);
+    out();
+    rl.question('Choose (number): ', (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
+}
+
+async function cmdInstallInteractive(): Promise<number> {
+  const appRoot = repoRootDir();
+  if (!ensureBuiltDist(appRoot, false)) {
+    outErr('Build failed. Run `npm run build` and retry.');
+    return 1;
+  }
+  try {
+    const statuses = installer.listAgentStatus({ scope: 'global', projectDir: process.cwd(), appRoot });
+
+    out();
+    out('NoBleed — Interactive Agent Install');
+    out('──────────────────────────────────────');
+    out('Select agents to install onto:');
+    out();
+
+    const rows: (string | number)[][] = [];
+    for (let i = 0; i < statuses.length; i++) {
+      const s = statuses[i];
+      rows.push([String(i + 1), s.label, s.detected ? 'detected' : 'not detected', s.installed ? 'installed' : '—']);
+    }
+    printTable(['#', 'Agent', 'Status', 'Install state'], rows);
+    out();
+    out('  a   — All supported agents');
+    out('  0   — Cancel');
+    out();
+
+    const answer = await promptChoice('Enter agent number(s) separated by spaces (e.g. "1 3"), "a", or "0":', []);
+    const sel = answer.trim().toLowerCase();
+
+    if (sel === '0') {
+      out('Cancelled.');
+      return 0;
+    }
+
+    let targets: string[] = [];
+    if (sel === 'a') {
+      targets = AGENT_TARGETS.map((t) => t.id);
+    } else {
+      const picked = sel.split(/\s+/).filter(Boolean);
+      for (const p of picked) {
+        const n = Number(p);
+        if (!Number.isFinite(n) || n < 1 || n > statuses.length) {
+          outErr(`Invalid selection: ${p}`);
+          return 1;
+        }
+        targets.push(statuses[n - 1].id);
+      }
+    }
+
+    const scopeAnswer = await promptChoice('Scope?  1) global (default)   2) project', ['1', '2']);
+    const scope = scopeAnswer.trim() === '2' ? 'project' : 'global';
+
+    const dryRunAnswer = await promptChoice('Dry-run first?  1) no   2) yes', ['1', '2']);
+    const dryRun = dryRunAnswer.trim() === '2';
+
+    const results = installer.installAgents(targets, { scope, projectDir: process.cwd(), appRoot, dryRun });
+    out();
+    out(`${APP_NAME} v${config.TS_VERSION} — agent install (${scope}${dryRun ? ', dry-run' : ''})`);
+    out();
+    for (const r of results) {
+      out(`  ${r.ok ? '✓' : '✗'} ${r.agent} (${r.scope})`);
+      for (const a of r.actions) out(`      ${a}`);
+      for (const w of r.warnings) out(`      ! ${w}`);
+    }
+    return results.every((r) => r.ok) ? 0 : 1;
+  } catch (e) {
+    outErr((e as Error).message || String(e));
+    return 1;
+  }
+}
+
 async function cmdInstall(args: string[]): Promise<number> {
+  if (!args.length) return cmdInstallInteractive();
   const { targets, scope, projectDir, dryRun } = resolveInstallScopeAndArgs(args);
   const appRoot = repoRootDir();
   if (!ensureBuiltDist(appRoot, dryRun)) {
@@ -1172,6 +1334,25 @@ async function cmdAgents(args: string[]): Promise<number> {
   return 0;
 }
 
+export async function cmdFilters(): Promise<number> {
+  const entries = rtk.getFilterStats();
+  if (!entries.length) {
+    out('No filter savings recorded yet.');
+    out('Run commands or proxy requests first, then check again.');
+    return 0;
+  }
+  const totalSaved = entries.reduce((sum, e) => sum + e.saved_bytes, 0);
+  out('RTK filter savings (bytes, this process):');
+  out();
+  printTable(
+    ['Filter', 'Calls', 'Bytes saved', '% of total'],
+    entries.map((e) => [e.filter, e.calls, e.saved_bytes, `${Number(((e.saved_bytes / totalSaved) * 100).toFixed(1))}%`]),
+  );
+  out();
+  out(`Total bytes saved across filters: ${fmt(totalSaved)}B`);
+  return 0;
+}
+
 export async function runCommand(argv: string[]): Promise<number> {
   if (!argv.length || argv[0] === 'help' || argv[0] === '--help' || argv[0] === '-h') {
     out(HELP);
@@ -1225,11 +1406,15 @@ export async function runCommand(argv: string[]): Promise<number> {
       return cmdRecall(rest);
     case 'map':
       return cmdMap(rest);
+    case 'facts':
+      return cmdFacts(rest);
     case 'exec':
     case 'run':
       return cmdExec(rest);
     case 'pipe':
       return cmdPipe();
+    case 'filters':
+      return cmdFilters();
     case 'mcp':
       mcp.runMcpStdioServer();
       return 0;

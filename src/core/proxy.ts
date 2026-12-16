@@ -15,6 +15,7 @@ import * as tokens from './tokens.js';
 import * as budget from './budget.js';
 import * as prompts from './prompts.js';
 import * as projectmap from './projectmap.js';
+import * as facts from './facts.js';
 import { initControlApi, emitEvent, EVENT_TOPICS, handleControlApi } from './control-api.js';
 import type { AppliedStyle, CompressStats, ProxyConfig, ProxyStatus, RequestBody } from './types.js';
 
@@ -126,6 +127,9 @@ const _metrics: {
   mapApplied: number;
   mapRoot: string;
   mapTokens: number;
+  factsApplied: number;
+  factsRoot: string;
+  factsTokens: number;
   lastModel: string;
   lastAccount: string;
   startedAt: string | null;
@@ -138,6 +142,9 @@ const _metrics: {
   mapApplied: 0,
   mapRoot: '',
   mapTokens: 0,
+  factsApplied: 0,
+  factsRoot: '',
+  factsTokens: 0,
   lastModel: '',
   lastAccount: '',
   startedAt: null,
@@ -375,6 +382,38 @@ function applyProjectMapOnce(pathOnly: string, body: RequestBody | null | undefi
       );
     }
     return map.tokens;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Inject repo facts, at most once per session.
+ *
+ * Independent of the project map: a session can carry facts even when the map
+ * level is off (a user may not want the layout brief but still want the quirks).
+ * The marker check keeps it once-per-session and the byte-stable block inside
+ * the provider's prompt cache. Returns the token cost, or null when nothing was
+ * added.
+ */
+function applyFactsOnce(pathOnly: string, body: RequestBody | null | undefined): number | null {
+  if (!facts.isFactsOn()) return null;
+  if (!body || !styleEligible(pathOnly, body)) return null;
+  try {
+    const root =
+      loadConfig().project_map_root ||
+      envValue('PROJECT_ROOT') ||
+      projectmap.rootFromPrompt(body) ||
+      facts.projectFactsRoot();
+    const block = facts.projectFactBlock(root);
+    if (!block) return null;
+    if (!facts.applyProjectFacts(body, block)) return null;
+    _metrics.factsApplied += 1;
+    _metrics.factsRoot = root;
+    if (_metrics.factsApplied === 1) {
+      console.log(`[facts] repo facts ON for ${root} — ${facts.listFacts(root).length} confirmed quirks (once per session)`);
+    }
+    return Math.max(1, Math.round(block.length / 4));
   } catch {
     return null;
   }
@@ -1567,9 +1606,14 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     // marker check inside makes every later request of that session a no-op.
     const mapTokens = applyProjectMapOnce(pathOnly, data);
 
+    // Repo facts: cross-session micro-skills learned with zero model calls
+    // (TokenEconomizer envfacts pattern). Injected once per session, after the
+    // map, with its own marker. Kill switch: NOBLEED_FACTS=off.
+    const factTokens = applyFactsOnce(pathOnly, data);
+
     let outBody = raw;
     let stats: CompressStats | null = null;
-    const forceRewrite = budgetEnforced || !!rateLimitReroutedFrom || !!appliedStyle || mapTokens !== null;
+    const forceRewrite = budgetEnforced || !!rateLimitReroutedFrom || !!appliedStyle || mapTokens !== null || factTokens !== null;
     // Sizes only, taken before compression so it describes what the client sent.
     // A request that saved nothing is ambiguous without this — "nothing worth
     // shrinking" and "sent in a shape the compressor ignores" look identical in

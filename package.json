@@ -1,6 +1,6 @@
 {
   "name": "nobleed",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "NoBleed — universal AI agent token-saver plugin, skill, MCP server, and lifecycle hooks",
   "type": "module",
   "main": "dist/index.js",
@@ -31,7 +31,8 @@
     "sqlite:native": "npm install better-sqlite3 --no-audit --no-fund"
   },
   "dependencies": {
-    "js-tiktoken": "^1.0.21"
+    "js-tiktoken": "^1.0.21",
+    "ws": "^8.23.2"
   },
   "optionalDependencies": {
     "better-sqlite3": "^13.0.3"

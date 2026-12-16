@@ -169,6 +169,14 @@ export interface CompressStats {
   hits: RtkHit[];
 }
 
+/** Aggregated stats for a single RTK filter, accumulated across all calls. */
+export interface FilterStat {
+  /** Number of times this filter produced a smaller output. */
+  calls: number;
+  /** Bytes saved by this filter across all its calls. */
+  saved_bytes: number;
+}
+
 export interface ProxyStatus {
   running: boolean;
   port: number;
