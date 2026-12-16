@@ -13,6 +13,7 @@ function Run([string]$exe, [string[]]$cmdArgs, [string]$workdir, [switch]$Quiet)
         $out = & $exe @cmdArgs 2>&1 | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }
         $code = $LASTEXITCODE
     } finally { Pop-Location; $ErrorActionPreference = $orig }
+    $script:LastNative = @($out)
     if (-not $Quiet) { $out | ForEach-Object { Write-Host ("  " + $_) } }
     $code
 }
@@ -20,7 +21,14 @@ $Repo  = 'https://github.com/ZICKOr/nobleed-plugin.git'
 $NobleedHome = "$env:USERPROFILE\.nobleed"
 $Dir   = "$NobleedHome\nobleed"
 
-function Fail([string]$m) { throw "[nobleed] $m" }
+function Fail([string]$m) {
+    if ($script:LastNative) {
+        Write-Host "---- last native output ----" -ForegroundColor Yellow
+        $script:LastNative | ForEach-Object { Write-Host ("  " + $_) }
+        Write-Host "---------------------------" -ForegroundColor Yellow
+    }
+    throw "[nobleed] $m"
+}
 
 # --- preflight ---------------------------------------------------------------
 $node = Get-Command node -ErrorAction SilentlyContinue

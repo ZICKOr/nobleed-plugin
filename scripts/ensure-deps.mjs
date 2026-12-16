@@ -45,6 +45,15 @@ function hasTree() {
 const missing = absent(REQUIRED);
 if (!missing.length) process.exit(0);
 
+// `npm install` / `npm ci` fire prebuild before the tree exists, so a naive
+// check would nest a second `npm ci` inside the outer install and two npm
+// processes would race on the same lockfile. npm_command is set to
+// `install`/`ci` only for those outer commands (hooks of `npm run` say
+// `run`), so the outer install is trusted to finish the tree itself.
+if (process.env.npm_command === 'install' || process.env.npm_command === 'ci') {
+  process.exit(0);
+}
+
 if ((process.env.NOBLEED_SKIP_DEP_CHECK ?? process.env.TOKENSAVER_SKIP_DEP_CHECK) === '1') {
   console.error(`[deps] missing ${missing.join(', ')} and NOBLEED_SKIP_DEP_CHECK=1 is set`);
   process.exit(1);
