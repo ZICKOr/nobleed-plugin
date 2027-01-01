@@ -20,13 +20,13 @@ npm run build
 
 node dist/index.js agents                  # detect installed agents & status
 node dist/index.js install opencode        # install into OpenCode (MCP + skill + AGENTS.md)
-node dist/index.js install                 # auto-install on all detected agents (global)
+node dist/index.js install                 # auto-install on all detected agents (global, including Copilot CLI)
 node dist/index.js install --project       # install into the current repo (.agents + AGENTS.md + .mcp.json)
 node dist/index.js install claude-code cursor antigravity  # specific targets
 node dist/index.js uninstall               # cleanly remove NoBleed entries (backups kept as *.nobleed.bak)
 ```
 
-Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`, `opencode`, `windsurf`, `cline`, `roo`, `copilot`, `universal` (or `all`). Use `--dry-run` to preview changes without writing files.
+Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`, `opencode`, `windsurf`, `cline`, `roo`, `copilot`, `universal` (or `all`). Copilot CLI installs globally in `~/.copilot/mcp-config.json`; project scope also configures workspace `.mcp.json` and VS Code. Use `--dry-run` to preview changes without writing files.
 
 ### Direct Native Installs
 

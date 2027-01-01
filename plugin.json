@@ -1,6 +1,6 @@
 {
   "name": "nobleed",
-  "version": "10.1.1",
+  "version": "10.1.2",
   "description": "Always-on token reduction for AI coding agents: RTK compression, cached project maps, caveman/ponytail rules, >16KB spill recall, and loop guards.",
   "license": "MIT"
 }

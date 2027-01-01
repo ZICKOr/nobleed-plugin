@@ -34,6 +34,10 @@ test('dry-run makes zero filesystem modifications', () => {
 
 test('install and uninstall across global and project agent targets preserve user data and stay idempotent', () => {
   const env = makeEnv('all');
+  fs.writeFileSync(
+    path.join(env.projectDir, '.mcp.json'),
+    JSON.stringify({ mcpServers: { other: { command: 'node', args: ['other.js'] } } }),
+  );
 
   // Seed pre-existing user files
   fs.mkdirSync(path.join(env.homeDir, '.claude'), { recursive: true });
@@ -47,7 +51,13 @@ test('install and uninstall across global and project agent targets preserve use
   fs.mkdirSync(path.join(env.homeDir, '.codex'), { recursive: true });
   fs.writeFileSync(path.join(env.homeDir, '.codex', 'config.toml'), 'model = "gpt-5"\n');
 
-  const globalTargets: AgentId[] = ['antigravity', 'claude-code', 'cursor', 'codex', 'gemini-cli', 'opencode', 'windsurf'];
+  fs.mkdirSync(path.join(env.homeDir, '.copilot'), { recursive: true });
+  fs.writeFileSync(
+    path.join(env.homeDir, '.copilot', 'mcp-config.json'),
+    JSON.stringify({ mcpServers: { other: { command: 'node', args: ['other.js'] } } }),
+  );
+
+  const globalTargets: AgentId[] = ['antigravity', 'claude-code', 'cursor', 'codex', 'gemini-cli', 'opencode', 'windsurf', 'copilot'];
   for (const agent of globalTargets) {
     installer.installForAgent(agent, { ...env, scope: 'global' });
     // Second run must be idempotent
@@ -68,6 +78,10 @@ test('install and uninstall across global and project agent targets preserve use
   assert.ok(claudeJson.mcpServers.other);
   assert.ok(claudeJson.mcpServers.nobleed);
 
+  const copilotMcp = JSON.parse(fs.readFileSync(path.join(env.homeDir, '.copilot', 'mcp-config.json'), 'utf8'));
+  assert.ok(copilotMcp.mcpServers.other);
+  assert.deepStrictEqual(copilotMcp.mcpServers.nobleed.args, [path.join(env.appRoot, 'dist', 'mcp-entry.js').replace(/\\/g, '/')]);
+
   const codexToml = fs.readFileSync(path.join(env.homeDir, '.codex', 'config.toml'), 'utf8');
   assert.ok(codexToml.includes('model = "gpt-5"'));
   assert.strictEqual(codexToml.match(/# nobleed:start/g)?.length, 1);
@@ -87,16 +101,25 @@ test('install and uninstall across global and project agent targets preserve use
   }
   const vscodeMcp = JSON.parse(fs.readFileSync(path.join(env.projectDir, '.vscode', 'mcp.json'), 'utf8'));
   assert.strictEqual(vscodeMcp.servers.nobleed.type, 'stdio');
+  const workspaceMcp = JSON.parse(fs.readFileSync(path.join(env.projectDir, '.mcp.json'), 'utf8'));
+  assert.ok(workspaceMcp.mcpServers.other);
+  assert.deepStrictEqual(workspaceMcp.mcpServers.nobleed.args, [path.join(env.appRoot, 'dist', 'mcp-entry.js').replace(/\\/g, '/')]);
 
   // Uninstall everything and verify clean removal while user content remains intact
   for (const agent of globalTargets) {
     installer.uninstallForAgent(agent, { ...env, scope: 'global' });
     assert.strictEqual(installer.isAgentInstalled(agent, { ...env, scope: 'global' }), false, `${agent} should be uninstalled`);
   }
+  const copilotMcpAfter = JSON.parse(fs.readFileSync(path.join(env.homeDir, '.copilot', 'mcp-config.json'), 'utf8'));
+  assert.ok(copilotMcpAfter.mcpServers.other);
+  assert.strictEqual(copilotMcpAfter.mcpServers.nobleed, undefined);
   for (const agent of ['copilot', 'universal', 'cline', 'roo'] as AgentId[]) {
     installer.uninstallForAgent(agent, { ...env, scope: 'project' });
     assert.strictEqual(installer.isAgentInstalled(agent, { ...env, scope: 'project' }), false, `${agent} project should be uninstalled`);
   }
+  const workspaceMcpAfter = JSON.parse(fs.readFileSync(path.join(env.projectDir, '.mcp.json'), 'utf8'));
+  assert.ok(workspaceMcpAfter.mcpServers.other);
+  assert.strictEqual(workspaceMcpAfter.mcpServers.nobleed, undefined);
 
   const claudeMdAfter = fs.readFileSync(path.join(env.homeDir, '.claude', 'CLAUDE.md'), 'utf8');
   assert.ok(claudeMdAfter.includes('# My Existing Claude Rules'));
@@ -109,6 +132,10 @@ test('install and uninstall across global and project agent targets preserve use
   const codexTomlAfter = fs.readFileSync(path.join(env.homeDir, '.codex', 'config.toml'), 'utf8');
   assert.ok(codexTomlAfter.includes('model = "gpt-5"'));
   assert.ok(!codexTomlAfter.includes('nobleed:start'));
+});
+
+test('all global targets include Copilot CLI', () => {
+  assert.ok(installer.resolveTargetList(['all'], { scope: 'global' }).includes('copilot'));
 });
 
 test('opencode preserves commented opencode.jsonc without rewriting it', () => {

@@ -1,6 +1,6 @@
 {
   "name": "nobleed",
-  "version": "10.1.1",
+  "version": "10.1.2",
   "description": "NoBleed — universal AI agent token-saver plugin, skill, MCP server, and lifecycle hooks",
   "type": "module",
   "main": "dist/index.js",

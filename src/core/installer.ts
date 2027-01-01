@@ -35,7 +35,7 @@ export const AGENT_TARGETS: AgentTargetMeta[] = [
   { id: 'windsurf', label: 'Windsurf', supportsGlobal: true, supportsProject: true },
   { id: 'cline', label: 'Cline', supportsGlobal: false, supportsProject: true },
   { id: 'roo', label: 'Roo Code', supportsGlobal: false, supportsProject: true },
-  { id: 'copilot', label: 'GitHub Copilot', supportsGlobal: false, supportsProject: true },
+  { id: 'copilot', label: 'GitHub Copilot', supportsGlobal: true, supportsProject: true },
   { id: 'universal', label: 'Universal (.agents + AGENTS.md + .mcp.json)', supportsGlobal: false, supportsProject: true },
 ];
 
@@ -376,7 +376,10 @@ export function detectAgents(opts: InstallOptions = {}): Record<AgentId, boolean
     windsurf: exists(path.join(c.homeDir, '.codeium', 'windsurf')) || exists(path.join(c.projectDir, '.windsurf')),
     cline: exists(path.join(c.projectDir, '.clinerules')) || exists(path.join(c.homeDir, '.cline')),
     roo: exists(path.join(c.projectDir, '.roo')) || exists(path.join(c.homeDir, '.roo')),
-    copilot: exists(path.join(c.projectDir, '.github')) || exists(path.join(c.projectDir, '.vscode')),
+    copilot:
+      exists(path.join(c.homeDir, '.copilot')) ||
+      exists(path.join(c.projectDir, '.github')) ||
+      exists(path.join(c.projectDir, '.vscode')),
     universal: exists(path.join(c.projectDir, '.agents')) || exists(path.join(c.projectDir, 'AGENTS.md')),
   };
 }
@@ -437,9 +440,18 @@ export function isAgentInstalled(agent: AgentId, opts: InstallOptions = {}): boo
     case 'roo':
       return fs.existsSync(path.join(c.projectDir, '.roo', 'rules', 'nobleed.md'));
     case 'copilot': {
+      if (!isProj) {
+        const mcp = readJsonObj(path.join(c.homeDir, '.copilot', 'mcp-config.json'));
+        return mcp.ok && !!mcp.data.mcpServers?.nobleed;
+      }
       const instr = path.join(c.projectDir, '.github', 'copilot-instructions.md');
       const mcp = readJsonObj(path.join(c.projectDir, '.vscode', 'mcp.json'));
-      return hasDelimitedBlock(instr) || !!(mcp.ok && mcp.data.servers?.nobleed);
+      const workspaceMcp = readJsonObj(path.join(c.projectDir, '.mcp.json'));
+      return (
+        hasDelimitedBlock(instr) ||
+        !!(mcp.ok && mcp.data.servers?.nobleed) ||
+        !!(workspaceMcp.ok && workspaceMcp.data.mcpServers?.nobleed)
+      );
     }
     case 'universal':
       return (
@@ -677,12 +689,33 @@ export function installForAgent(agent: AgentId, opts: InstallOptions = {}): Agen
     }
 
     case 'copilot': {
+      if (effectiveScope === 'global') {
+        mergeMcpKey(
+          path.join(c.homeDir, '.copilot', 'mcp-config.json'),
+          'mcpServers',
+          'nobleed',
+          { command: 'node', args: [c.mcpEntry] },
+          c.dryRun,
+          actions,
+          warnings,
+        );
+        break;
+      }
       upsertDelimitedBlock(path.join(c.projectDir, '.github', 'copilot-instructions.md'), ruleText, c.dryRun, actions);
       mergeMcpKey(
         path.join(c.projectDir, '.vscode', 'mcp.json'),
         'servers',
         'nobleed',
         { type: 'stdio', command: 'node', args: [c.mcpEntry] },
+        c.dryRun,
+        actions,
+        warnings,
+      );
+      mergeMcpKey(
+        path.join(c.projectDir, '.mcp.json'),
+        'mcpServers',
+        'nobleed',
+        { command: 'node', args: [c.mcpEntry] },
         c.dryRun,
         actions,
         warnings,
@@ -838,8 +871,13 @@ export function uninstallForAgent(agent: AgentId, opts: InstallOptions = {}): Ag
       break;
     }
     case 'copilot': {
+      if (effectiveScope === 'global') {
+        removeMcpKey(path.join(c.homeDir, '.copilot', 'mcp-config.json'), 'mcpServers', 'nobleed', c.dryRun, actions);
+        break;
+      }
       removeDelimitedBlock(path.join(c.projectDir, '.github', 'copilot-instructions.md'), c.dryRun, actions);
       removeMcpKey(path.join(c.projectDir, '.vscode', 'mcp.json'), 'servers', 'nobleed', c.dryRun, actions);
+      removeMcpKey(path.join(c.projectDir, '.mcp.json'), 'mcpServers', 'nobleed', c.dryRun, actions);
       break;
     }
     case 'universal': {
