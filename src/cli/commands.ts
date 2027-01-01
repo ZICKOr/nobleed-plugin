@@ -36,7 +36,7 @@ COMMANDS
   quota                             provider quota tracker + budget
   routing                           current model, tiers, fallback chains, accounts
   providers                         detected and configured providers
-  search <query> [--limit N]        search the compression index
+  search <query> [--limit N]        search history and full spilled outputs
   compress test <text>              run RTK compression test on raw text
   rtk auto <text>                   auto-detect filter and compress text
   proxy status                      show proxy status
@@ -254,7 +254,7 @@ async function cmdSearch(args: string[]): Promise<number> {
   const { positionals, flags } = parseFlags(args);
   const q = positionals.join(' ') || '';
   const limit = Number(flags.limit) || 25;
-  const results = insights.searchQuery(q, limit);
+  const results = await insights.searchQuery(q, limit);
   if (!results.length) {
     out(`No matches for "${q}".`);
     return 0;

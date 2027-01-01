@@ -160,15 +160,26 @@ test('providersList merges configured + proxied providers', () => {
   assert.ok(openrouter!.proxied);
 });
 
-test('searchQuery finds ledger, index events and proxy requests', () => {
-  const hits = insights.searchQuery('token-saver');
+test('searchQuery finds ledger, index events, proxy requests, and spilled output', async () => {
+  const spillDir = path.join(base, 'spill');
+  fs.mkdirSync(spillDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(spillDir, 'spill-aabbccdd.txt'),
+    `first line\n${'x'.repeat(120)} SPILL_ARCHIVE_NEEDLE ${'y'.repeat(400)}\nlast line`,
+  );
+  const hits = await insights.searchQuery('token-saver');
   assert.ok(hits.length >= 2);
   const descs = hits.map((h: any) => `${h.source}:${h.description || ''}`);
   assert.ok(descs.some((d: string) => d.includes('event')));
   assert.ok(descs.some((d: string) => d.includes('ledger')));
-  const reqs = insights.searchQuery('gpt-x');
+  const reqs = await insights.searchQuery('gpt-x');
   assert.ok(reqs.some((h: any) => h.source === 'request' && h.model === 'openai/gpt-x'));
-  assert.deepStrictEqual(insights.searchQuery(''), []);
+  const spillHits = await insights.searchQuery('SPILL_ARCHIVE_NEEDLE');
+  assert.strictEqual(spillHits.length, 1);
+  assert.strictEqual(spillHits[0].source, 'spill');
+  assert.ok(spillHits[0].description.includes('spill-aabbccdd.txt line 2'));
+  assert.ok(spillHits[0].description.length < 400);
+  assert.deepStrictEqual(await insights.searchQuery(''), []);
 });
 
 test('compressTest detects git diff and reports savings', () => {
@@ -264,7 +275,7 @@ test('doctorSummary --fix clears only expired rate limits and reports nothing el
   }
 });
 
-test('usageSummary survives a ledger that is not an array', () => {
+test('usageSummary survives a ledger that is not an array', async () => {
   const ledgerFile = path.join(comp, 'savings_ledger.json');
   const original = fs.readFileSync(ledgerFile, 'utf-8');
   try {
@@ -273,7 +284,7 @@ test('usageSummary survives a ledger that is not an array', () => {
     fs.writeFileSync(ledgerFile, JSON.stringify({ not: 'an array' }), 'utf-8');
     const u = insights.usageSummary();
     assert.strictEqual(u.ledger.entries, 0);
-    assert.ok(insights.searchQuery('anything'));
+    assert.ok(await insights.searchQuery('anything'));
   } finally {
     fs.writeFileSync(ledgerFile, original, 'utf-8');
   }

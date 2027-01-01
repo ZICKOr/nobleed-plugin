@@ -112,7 +112,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'nobleed_search',
-    description: 'Search NoBleed compression ledger, index events, and proxy history.',
+    description: 'Search NoBleed history and matching lines in full spilled outputs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -581,7 +581,7 @@ async function execTool(name: string, args: Record<string, any>) {
       const query = typeof args.query === 'string' ? args.query.trim() : '';
       if (!query) return toolResult('Missing required argument: query', true);
       const limit = typeof args.limit === 'number' && args.limit > 0 ? Math.floor(args.limit) : 15;
-      const results = insights.searchQuery(query, limit);
+      const results = await insights.searchQuery(query, limit);
       if (!results.length) return toolResult(`No matches for "${query}".`);
       const lines = results.map((r) => {
         const desc = r.description || r.path || '-';

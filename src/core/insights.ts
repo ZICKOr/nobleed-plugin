@@ -5,6 +5,7 @@ import * as routingMod from './routing.js';
 import { accountManager, resolveUpstream } from './proxy.js';
 import * as tokens from './tokens.js';
 import * as budgetMod from './budget.js';
+import { searchSpills } from './spill.js';
 import { resolveOutputStyle } from './prompts.js';
 import { createRequire } from 'node:module';
 import type { SqliteDb, SqliteRow } from './types.js';
@@ -259,9 +260,9 @@ export function providersList() {
   return result;
 }
 
-export function searchQuery(q: string, limit?: number) {
+export async function searchQuery(q: string, limit?: number) {
   q = String(q || '').trim();
-  const resultLimit = Number.isInteger(limit) && (limit as number) > 0 ? limit : 25;
+  const resultLimit = typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : 25;
   const out: Record<string, any>[] = [];
   if (!q) return out;
   const like = `%${q.replace(/[%_\\]/g, (m) => '\\' + m)}%`;
@@ -320,6 +321,16 @@ export function searchQuery(q: string, limit?: number) {
         timestamp: e.timestamp,
       });
     }
+  }
+
+  for (const spill of await searchSpills(q, resultLimit)) {
+    out.push({
+      source: 'spill',
+      kind: 'output',
+      description: `${spill.id} line ${spill.line}: ${spill.excerpt}`,
+      path: spill.id,
+      timestamp: spill.timestamp,
+    });
   }
 
   const toMs = (t: unknown): number => {

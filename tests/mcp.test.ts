@@ -190,6 +190,15 @@ test('MCP nobleed_compress, nobleed_recall, nobleed_stats, nobleed_search, noble
   })) as any;
   assert.ok(searchRes.result.content[0].text.includes('mcp_run'));
 
+  const spillSearchRes = (await mcp.handleMcpRequest({
+    jsonrpc: '2.0',
+    id: 191,
+    method: 'tools/call',
+    params: { name: 'nobleed_search', arguments: { query: 'SPILL_KEY_TOKEN' } },
+  })) as any;
+  assert.ok(spillSearchRes.result.content[0].text.includes('[spill] output'));
+  assert.ok(spillSearchRes.result.content[0].text.includes('SPILL_KEY_TOKEN'));
+
   const cpRes = (await mcp.handleMcpRequest({
     jsonrpc: '2.0',
     id: 20,

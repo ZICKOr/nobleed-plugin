@@ -61,7 +61,7 @@ Supported targets: `antigravity`, `claude-code`, `cursor`, `codex`, `gemini-cli`
 | `nobleed_recall` | Bounded slice/query inspection of spilled >16KB outputs |
 | `nobleed_stats` | Live token savings ledger, proxy stats, style level, and daily budget |
 | `nobleed_filter_stats` | Per-filter RTK savings: calls, bytes saved, % of total |
-| `nobleed_search` | Search compression history and touched files |
+| `nobleed_search` | Search compression history, touched files, and matching lines in full spilled outputs |
 | `nobleed_checkpoint` | Structured compact Markdown checkpoint for session handoff/compaction |
 
 ## CLI & Optional Compression Proxy
@@ -72,6 +72,7 @@ git log -n 30 | nobleed pipe               # compress any stdin stream
 nobleed mcp                                # start stdio MCP server (or `nobleed-mcp`)
 nobleed overview                           # view token savings summary
 nobleed filters                            # per-filter RTK savings: calls, bytes saved, % of total
+nobleed search "needle"                    # search history and full spilled outputs
 nobleed setup                              # optional: start local HTTP compression proxy (:8199)
 nobleed facts status                      # show learned repo facts (FAILED cmd → use fix)
 nobleed facts level                       # show whether fact injection is active (NOBLEED_FACTS)

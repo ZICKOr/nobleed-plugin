@@ -110,7 +110,7 @@ async function handleProviders(_req: http.IncomingMessage, res: http.ServerRespo
 async function handleSearch(_req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
   const q = url.searchParams.get('q') || '';
   const limit = Number(url.searchParams.get('limit')) || 25;
-  const data = insights.searchQuery(q, limit);
+  const data = await insights.searchQuery(q, limit);
   sendJson(res, 200, data);
 }
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import readline from 'node:readline';
 import { COMPRESS_DIR } from './config.js';
 
 export interface SpillConfig {
@@ -89,6 +90,53 @@ export function readSpill(spillPath: string): string | null {
   } catch {
     return null;
   }
+}
+
+export async function searchSpills(
+  query: string,
+  limit: number,
+): Promise<Array<{ id: string; timestamp: string; line: number; excerpt: string }>> {
+  const needle = query.trim().toLowerCase();
+  if (!needle || limit < 1 || !fs.existsSync(DEFAULT_SPILL_CONFIG.spillDir)) return [];
+
+  const files = fs.readdirSync(DEFAULT_SPILL_CONFIG.spillDir)
+    .filter((name) => /^spill-[a-f0-9]+\.txt$/i.test(name))
+    .map((name) => {
+      const filePath = path.join(DEFAULT_SPILL_CONFIG.spillDir, name);
+      const stat = fs.statSync(filePath);
+      return { name, filePath, mtimeMs: stat.mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  const matches: Array<{ id: string; timestamp: string; line: number; excerpt: string }> = [];
+  for (const file of files) {
+    const input = fs.createReadStream(file.filePath, { encoding: 'utf8' });
+    const lines = readline.createInterface({ input, crlfDelay: Infinity });
+    let lineNumber = 0;
+    try {
+      for await (const line of lines) {
+        lineNumber++;
+        const index = line.toLowerCase().indexOf(needle);
+        if (index < 0) continue;
+
+        const start = Math.max(0, index - 100);
+        const end = Math.min(line.length, index + needle.length + 180);
+        const excerpt = `${start > 0 ? '…' : ''}${line.slice(start, end)}${end < line.length ? '…' : ''}`;
+        matches.push({
+          id: file.name,
+          timestamp: new Date(file.mtimeMs).toISOString(),
+          line: lineNumber,
+          excerpt,
+        });
+        break;
+      }
+    } finally {
+      lines.close();
+      input.destroy();
+    }
+    if (matches.length >= limit) break;
+  }
+  return matches;
 }
 
 export function cleanSpills(maxAgeMs: number = 24 * 60 * 60 * 1000): number {
